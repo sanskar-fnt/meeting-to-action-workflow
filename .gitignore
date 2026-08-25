@@ -1,0 +1,4 @@
+workflow-PRIVATE.json
+.env
+.env.*
+!.env.example

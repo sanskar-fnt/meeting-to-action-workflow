@@ -1,0 +1,235 @@
+{
+  "name": "Meeting-to-Action Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meeting-transcript",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "69b51c1f-cc14-48e3-809f-d2d1a16ff4f8",
+      "name": "Webhook",
+      "webhookId": "f56b4b6a-3fc8-44f7-aa02-fa10428b29d8"
+    },
+    {
+      "parameters": {
+        "jsCode": "const transcript = $input.item.json.body?.transcript || $input.item.json.transcript;\n\nif (!transcript || transcript.trim().length < 20) {\n  throw new Error(\"Transcript missing or too short\");\n}\n\nreturn {\n  json: {\n    transcript: transcript.trim(),\n    received_at: new Date().toISOString()\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "2565d8f0-f34a-4557-9e09-e4f9c19bca04",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=YOUR_GEMINI_API_KEY",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [{\n    \"parts\": [{\n      \"text\": \"You are a meeting-analysis engine. Extract structured data from the transcript below. Return ONLY valid JSON, no markdown, no commentary, matching exactly this schema:\\n\\n{\\n  \\\"meeting_title\\\": string,\\n  \\\"summary\\\": string,\\n  \\\"decisions\\\": [string],\\n  \\\"action_items\\\": [{\\\"task\\\": string, \\\"assignee\\\": string or null, \\\"deadline\\\": string or null, \\\"priority\\\": \\\"High\\\"|\\\"Medium\\\"|\\\"Low\\\", \\\"urgency\\\": \\\"High\\\"|\\\"Medium\\\"|\\\"Low\\\", \\\"dependency\\\": string or null}]\\n}\\n\\nTranscript:\\n{{$json.transcript}}\"\n    }]\n  }]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "id": "3aa169c9-3659-4e7e-a2ca-c678913521cc",
+      "name": "LLM Extract"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.item.json.candidates[0].content.parts[0].text;\n\nlet data;\ntry {\n  // strip accidental markdown fences if present\n  const cleaned = raw.replace(/```json|```/g, '').trim();\n  data = JSON.parse(cleaned);\n} catch (e) {\n  throw new Error(\"LLM did not return valid JSON: \" + raw.substring(0, 200));\n}\n\nif (!data.action_items || !Array.isArray(data.action_items)) {\n  throw new Error(\"Missing action_items array\");\n}\n\nreturn { json: data };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        0
+      ],
+      "id": "0cb422f6-5a58-4e09-851f-df9ea4d6062e",
+      "name": "Parse LLM Output"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "action_items",
+        "include": "allOtherFields",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        832,
+        0
+      ],
+      "id": "c146034f-34f0-456a-a080-0ca723a2b772",
+      "name": "Split Out"
+    },
+    {
+      "parameters": {
+        "sendTo": "sanskarnepal69@gmail.com",
+        "subject": "=Action Item: {{$json.task}}",
+        "message": "=Task: {{$json.task}} Assignee: {{$json.assignee || \"Unassigned\"}} Deadline: {{$json.deadline || \"Not specified\"}} Priority: {{$json.priority}} Urgency: {{$json.urgency}} Dependency: {{$json.dependency || \"None\"}}  From meeting: {{$json.meeting_title}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1008,
+        0
+      ],
+      "id": "47133a71-083a-4322-a836-c13b29f7ae53",
+      "name": "Send a message",
+      "webhookId": "c40a7e50-c017-49f2-b64e-ca2f3a761f41",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "4ZBsCM1TytxL6BvG",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        0
+      ],
+      "id": "636fe9a9-1eca-49b4-a65f-d26bca7443fd",
+      "name": "Aggregate"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"success\",\n  \"message\": \"Meeting processed and action items sent\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1408,
+        0
+      ],
+      "id": "a532a139-1afb-4562-a423-4cc73b5a8b4a",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "LLM Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM Extract": {
+      "main": [
+        [
+          {
+            "node": "Parse LLM Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse LLM Output": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message": {
+      "main": [
+        [
+          {
+            "node": "Aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "70935362-2491-47d4-b541-dee6352231d6",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a73bb1ca61cbc25a95cd316c9ddc9ab0172dc30908c6ff8a7eeadbe99d80f4e2"
+  },
+  "nodeGroups": [],
+  "id": "M6CHFowY38vV4xaq",
+  "tags": []
+}
